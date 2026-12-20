@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { exportCorpus, extractBlocks } from "../corpus/export.ts";
 import { publishCorpus } from "../index-cloudflare.ts";
 import type { CloudflareClient } from "../cloudflare-api.ts";
-import { SQLiteDatabase } from "../../apps/api/test/sqlite.ts";
+import { executeD1Query, SQLiteDatabase } from "../../apps/api/test/sqlite.ts";
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "small-rag-corpus-"));
@@ -77,13 +77,7 @@ test("native export crosses staging and repeated ingestion without live services
   const db = new SQLiteDatabase();
   let embeddings = 0;
   const client: CloudflareClient = { account: "a".repeat(32), async call(path, options = {}) {
-    if (path.endsWith("/query")) {
-      assert.equal(typeof options.body, "string");
-      const { sql, params } = JSON.parse(String(options.body));
-      const statement = db.sqlite.prepare(sql);
-      const results = statement.columns().length ? statement.all(...params) : (statement.run(...params), []);
-      return [{ success: true, results }];
-    }
+    if (path.endsWith("/query")) return executeD1Query(db.sqlite, options.body);
     if (path.includes("/ai/run/")) { embeddings++; return { data: [[1, ...Array(1023).fill(0)]] }; }
     if (path.endsWith("/upsert")) return { mutationId: "native-test" };
     if (path.endsWith("/info")) return { dimensions: 1024, vectorCount: 0, processedUpToMutation: "native-test" };
@@ -125,5 +119,21 @@ test("empty parent headings stay in ancestry without separate vectors, preservin
     assert.equal(corpus.chunks[1].text, "Android only");
     await writeFile(join(root, "eyefox.md"), "# Eyefox Puzzle\n\n## Gameplay\n");
     assert.deepEqual((await exportCorpus(root)).chunks.map(chunk => chunk.text), ["Eyefox Puzzle", "Gameplay"]);
+  } finally { await cleanup(); }
+});
+
+test("targeting one file preserves its relative identity and skips unrelated broken sources", async () => {
+  const { root, cleanup } = await fixture();
+  try {
+    await mkdir(join(root, "docs"));
+    await writeFile(join(root, "docs", "one.md"), "Known passage.");
+    const all = await exportCorpus(root);
+    await writeFile(join(root, "broken.md"), Buffer.from([255]));
+    await symlink(join(root, "docs"), join(root, "alias"));
+    assert.deepEqual(await exportCorpus(root, "docs/one.md"), all);
+    await assert.rejects(exportCorpus(root, "alias/one.md"), /Symlinks/);
+    await assert.rejects(exportCorpus(root, "../escape.md"));
+    await assert.rejects(exportCorpus(root, "docs"));
+    await assert.rejects(exportCorpus(root, "missing.md"));
   } finally { await cleanup(); }
 });

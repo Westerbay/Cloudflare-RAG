@@ -2,6 +2,8 @@
 
 The target is Cloudflare Workers Free, Workers AI, D1 and Vectorize. The Worker executes the API, Workers AI runs inference, and D1/Vectorize store the index. `workers.dev` supplies an HTTPS address without purchasing a domain. These instructions create remote state only when you run the explicitly marked remote commands.
 
+**Upgrading an existing deployment?** Start with [the migration procedure](#upgrade-an-existing-index). Do not publish the sample corpus to an existing index.
+
 ## Prerequisites
 
 Use Node.js 24.22.1 or newer within 24.x and pnpm 12 for local tests, builds, deployment tooling and offline corpus preparation. With nvm, run `nvm install` and `nvm use` from the repository root; pnpm rejects unsupported Node versions during installation. The deployed API runs on Cloudflare Workers, whose runtime is managed by Cloudflare. Updating local Node.js does not update that runtime or require corpus reindexing. Install the locked workspace dependencies:
@@ -67,6 +69,21 @@ Generated account and database identifiers go into ignored `infra/wrangler.local
 
 D1 schema changes live in `packages/database/migrations/`. `pnpm db:migrate:local` uses only the local Wrangler database; `pnpm db:migrate:remote` changes the configured Cloudflare D1 database. Do not point that configuration at a shared or production database without reviewing the exact target and migration.
 
+## Upgrade an existing index
+
+Use the existing account, D1 database and Vectorize index. Stop older indexing jobs before starting. Keep the original Markdown and a private [D1 export](https://developers.cloudflare.com/d1/best-practices/import-export-data/) outside Git. Verify the configured target before issuing remote commands.
+
+1. Record the current generation, document paths and passage counts with the read-only query below.
+2. Run `pnpm db:migrate:remote` against that same database. Migration 0002 adds the document manifest and vector cleanup queue. Migration 0003 records the active snapshot as the beginning of the publication history. Both preserve existing passages, vector IDs and the active pointer. No AI or Vectorize calls are needed.
+3. Run `pnpm corpus:list` and compare the generation, paths and counts with the recorded inventory. Stop if anything differs. On a previously empty database, expect no documents.
+4. Deploy the new Worker with `pnpm deploy` **before the first incremental write**. Verify authenticated readiness and a known citation on an existing nonempty index. Use the new CLI and Worker together from this point forward. Older versions assume every snapshot has its own complete set of vectors.
+
+```sh
+node infra/wrangler.ts d1 execute DB --remote --command "SELECT a.generation_id, c.document_path, COUNT(*) AS chunks FROM active_generation a JOIN chunks c ON c.generation_id = a.generation_id GROUP BY a.generation_id, c.document_path ORDER BY c.document_path"
+```
+
+This inventory query is for the original schema. After upgrading, use `pnpm corpus:list` or the `active_chunks` view. Do not reset D1, recreate Vectorize, change the pointer manually or reindex the examples during an upgrade.
+
 ## Prepare the corpus locally
 
 `examples/corpus` contains small smoke-test fixtures about the application. It is not a reviewed production knowledge base. Before uploading real documents:
@@ -99,7 +116,7 @@ Choose a strong Basic Auth password of at least 16 characters when prompted; the
 
 For your reviewed real corpus, replace the two indexing commands above with `pnpm corpus:index --corpus data/corpus` and then `pnpm corpus:index --corpus data/corpus --apply`. The default is `examples/corpus`. The exporter confines paths to the chosen corpus, rejects oversized documents and limits input to 100 documents and 1000 chunks. Preview commands do not send source text anywhere. `--apply` sends passages to Workers AI, D1 and Vectorize; the Cloudflare account is the processing destination.
 
-Ingestion is generation-based: a failure leaves the old active index available. It does not delete old or failed generations. Run only one ingestion job per index at a time. Each generation needs additional stored vector dimensions; the script checks this index's current vector count before staging, and refuses to exceed five million stored dimensions. Other indexes also share the account's allowance and must be considered separately. Do not repeatedly rebuild large corpora without checking retained versions and the dashboard. Cleanup or replacing an index is a separate, explicitly reviewed operation.
+Run one publication job at a time. The operator checks estimated storage for new vectors before staging. The estimate excludes other indexes in the account. A publication waits for the [asynchronous Vectorize mutation](https://developers.cloudflare.com/vectorize/reference/client-api/) and checks for a concurrent D1 change before switching the active snapshot. After activation it removes superseded vectors. All indexed passages remain in D1.
 
 Wrangler prints the deployed URL. Replace the placeholder below:
 
@@ -153,6 +170,44 @@ When updating the portable infrastructure template, rerun `pnpm infra:setup --ap
 
 Set the local HTTP password in ignored `infra/.dev.vars`, using `BASIC_AUTH_PASSWORD` and a value of at least 16 characters, before running `pnpm dev`. This is an operator-created secret file; the repository does not create it. Do not copy the operator API token into it. Cloudflare AI and Vectorize require authenticated remote access; there is no offline inference emulator. Use `pnpm test` and `pnpm db:migrate:local` when you need an account-free check.
 
+## Manage documents
+
+`pnpm corpus:list` returns the active generation and indexed paths. All paths below are relative to the same corpus root and case-sensitive. `--file` reads only the selected source. Omit it to merge all Markdown in the directory. An absent path never means deletion. Empty input cannot clear an index.
+
+```sh
+pnpm corpus:index --corpus data/corpus --file projects/guide.md
+pnpm corpus:index --corpus data/corpus --file projects/guide.md --preview
+pnpm corpus:index --corpus data/corpus --file projects/guide.md --apply
+```
+
+The first command is local. The second reads D1 to report added, updated and removed paths, the resulting passage count and the number of passages requiring embeddings. It does not reserve a revision. The last command recalculates the changes and publishes them. Unchanged paths incur no new embeddings or vector uploads.
+
+After moving a file locally, use `--rename-from` with its old indexed path. The destination must be new. Renames embed the new path for retrieval and activate both changes together.
+
+```sh
+pnpm corpus:index --corpus data/corpus --file projects/new.md --rename-from projects/guide.md --preview
+pnpm corpus:index --corpus data/corpus --file projects/new.md --rename-from projects/guide.md --apply
+```
+
+To remove a document from chat, use its exact indexed path. The local source is never edited. Move the file out of the corpus directory if it should stay removed on subsequent imports. Removing the last document leaves no active index. Chat and readiness return 503 until a document is added or restored.
+
+```sh
+pnpm corpus:delete --file projects/new.md --preview
+pnpm corpus:delete --file projects/new.md --apply
+pnpm corpus:history --file projects/new.md
+```
+
+History is a remote read ordered newest first. A null version marks a removal. The first entry available for pre-existing documents is the snapshot active at migration. Older inactive rows stay in D1 because their publication status is unknown.
+
+To recover indexed passages, choose a non-null version from the same path. Restoring replaces any current version of that path and re-embeds the recovered passages if changed. It requires a compatible model and recipe. If they differ, re-export the document from its backed-up Markdown instead. Reconcile local files before the next directory import.
+
+```sh
+pnpm corpus:restore --file projects/new.md --version VERSION_FROM_HISTORY --preview
+pnpm corpus:restore --file projects/new.md --version VERSION_FROM_HISTORY --apply
+```
+
+**Removal retains text and citation metadata in D1.** There is no permanent erasure command. History consumes D1 storage. The original Markdown formatting, link targets and exact source bytes cannot be reconstructed from extracted passages.
+
 ## Updates and recovery
 
 Keep the Markdown corpus outside Git when private and back it up separately. The D1 and Vectorize data can be rebuilt from it with the configured extractor and embedding model. Retained generations are not a substitute for a database backup. Review Cloudflare D1 backup/export procedures before production changes.
@@ -169,10 +224,12 @@ Operator request failures identify the operation (D1 query, Workers AI inference
 
 A transport failure identifies the operation and recognized network codes (for example, `ENOTFOUND`, `ECONNRESET` or `UND_ERR_CONNECT_TIMEOUT`) without printing raw exception messages. It can occur while connecting or reading the response. The remote write may already have been accepted; no automatic retry is made. Check connectivity and the reported service before retrying. Restarting an incomplete upload creates a new staged generation and repeats embedding calls, consuming additional AI allocation.
 
+If a publication reports incomplete vector cleanup, D1 already reflects the document change. Run `pnpm corpus:cleanup --apply` to retry queued vector deletions. This also handles rejected publications and failed upserts that reached the queue. It never removes D1 history. If the process was killed or activation failed during transport, inspect `pnpm corpus:list` and `pnpm corpus:history --file PATH` before retrying. An interrupted upload can leave inactive vectors outside the queue. Review those separately against D1 before any manual cleanup.
+
 To check the D1 schema before resuming an upload, run this read-only inspection from the repository root:
 
 ```sh
-node infra/wrangler.ts d1 execute DB --remote --command "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('generations', 'chunks', 'active_generation');"
+node infra/wrangler.ts d1 execute DB --remote --command "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('generations', 'chunks', 'active_generation', 'generation_documents', 'pending_vector_deletions', 'corpus_publications');"
 ```
 
-All three index tables should be present. If absent, apply the existing migrations to the intended database before retrying ingestion. A failed upload can leave an inactive staged generation; the script does not activate it until indexing completes. Do not delete existing generations or reset the database to investigate an error.
+All six index tables should be present. If absent, apply the existing migrations to the intended database before retrying ingestion. A failed upload can leave an inactive staged generation; the script does not activate it until indexing completes. Do not delete existing generations or reset the database to investigate an error.

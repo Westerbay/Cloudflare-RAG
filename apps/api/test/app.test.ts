@@ -15,6 +15,7 @@ function fixture() {
   db.sqlite.exec(`INSERT INTO generations(id,embedding_model,recipe,chunk_count)
     VALUES('gen1','${EMBEDDING_MODEL}','test',2);
     INSERT INTO active_generation VALUES(1,'gen1');
+    INSERT INTO generation_documents VALUES ('gen1','deployment.md','gen1'),('gen1','storage.md','gen1');
     INSERT INTO chunks VALUES('vec1','gen1','original-hash-1','storage.md','Storage',1,3,'D1 stores source passages.');
     INSERT INTO chunks VALUES('vec2','gen1','original-hash-2','deployment.md',NULL,4,7,'Workers runs the API.');`);
   const calls: { model: string; input: Record<string, unknown> }[] = [];
@@ -610,5 +611,28 @@ test("AI capacity errors do not cause an entire day of sleep", async context => 
     const response = await handleRequest(request(), env, PROMPT, NOW);
     assert.equal(response.headers.get("Retry-After"), "60");
     assert.equal((await response.json()).reset_at, undefined);
+  } finally { db.sqlite.close(); }
+});
+
+test("chat filters unpublished and retired hits before ranking active passages from different uploads", async () => {
+  const { db, env, state, calls } = fixture();
+  try {
+    db.sqlite.exec(`INSERT INTO generations(id,embedding_model,recipe,chunk_count,vector_namespace) VALUES
+      ('latest','${EMBEDDING_MODEL}','test',2,'gen1'), ('draft','${EMBEDDING_MODEL}','test',1,'gen1');
+      INSERT INTO chunks VALUES('vec3','latest','updated','storage.md',NULL,2,2,'Updated passage.');
+      INSERT INTO chunks VALUES('draft','draft','draft','private.md',NULL,1,1,'Not published.');
+      INSERT INTO generation_documents VALUES ('latest','deployment.md','gen1'),('latest','storage.md','latest');
+      UPDATE active_generation SET generation_id = 'latest';`);
+    state.matches = [{ id: "draft", score: 1 }, { id: "vec1", score: 0.99 },
+      { id: "vec3", score: 0.9 }, { id: "vec2", score: 0.8 }];
+    const response = await handleRequest(request(), env, PROMPT, NOW);
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).citations.map((item: {chunk_id: string}) => item.chunk_id),
+      ["original-hash-2", "updated"]);
+    const messages = calls[1].input.messages;
+    assert.ok(Array.isArray(messages));
+    const payload = JSON.parse(messages[1].content);
+    assert.deepEqual(payload.evidence.map((item: {text: string}) => item.text),
+      ["Updated passage.", "Workers runs the API."]);
   } finally { db.sqlite.close(); }
 });

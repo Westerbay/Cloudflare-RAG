@@ -14,8 +14,8 @@ Cloudflare RAG is evolving toward better document retrieval and more accurate, s
 
 - **Workers:** private-by-default `POST /v1/chat`, optional public browser access, and authenticated health endpoints.
 - **Workers AI:** `@cf/meta/llama-3.3-70b-instruct-fp8-fast` for generation and `@cf/qwen/qwen3-embedding-0.6b` for 1024-dimensional embeddings.
-- **D1:** source passages, original chunk hashes, line ranges and the active index generation.
-- **Vectorize:** cosine search, isolated by index-generation namespace.
+- **D1:** source passages, citation metadata, active document versions and publication history.
+- **Vectorize:** cosine search in a namespace shared by compatible document versions.
 - **Wrangler:** infrastructure bindings, migrations, secrets and deployment. The configuration and repeatable resource setup live in `infra/`.
 - **TypeScript:** the Worker, Markdown extraction, deterministic chunking, ingestion and infrastructure tooling use one pnpm workspace.
 
@@ -37,6 +37,8 @@ pnpm corpus:index
 The last two commands are **plans**: they neither create Cloudflare resources nor send documents to a provider. `build` bundles the Worker with `wrangler deploy --dry-run`; it does not deploy. Tests use local SQLite and model stand-ins, without a Cloudflare account.
 
 ## Configure and deploy
+
+**Already running a corpus?** Follow the [upgrade procedure](docs/deployment.md#upgrade-an-existing-index) before making any changes. The example upload below is for a new smoke-test installation.
 
 Use a **Workers Free** account. Supply `CLOUDFLARE_ACCOUNT_ID` and an account-scoped `CLOUDFLARE_API_TOKEN` through your operator environment; see [permissions and secure entry](docs/deployment.md#operator-credentials). Never commit a token. The sequence below indexes the example fixtures for a smoke test. For your real corpus, complete [local preparation](docs/deployment.md#prepare-the-corpus-locally) first and replace `examples/corpus` with its reviewed directory. Then run:
 
@@ -74,16 +76,31 @@ The bounded request profile accepts up to 1500 characters per question, four his
 
 ## Index your documents
 
-Keep your Markdown files in a local directory such as ignored `data/corpus/`. Preview first:
+A document is identified by its exact path relative to the corpus root. Keep the original Markdown backed up separately. Use the same root for single files and directory imports.
 
 ```sh
-pnpm corpus:index --corpus data/corpus
-pnpm corpus:index --corpus data/corpus --apply
+# Read the active paths and passage counts from D1
+pnpm corpus:list
+
+# Add or update one file. Compare with D1 first, then publish
+pnpm corpus:index --corpus data/corpus --file projects/guide.md --preview
+pnpm corpus:index --corpus data/corpus --file projects/guide.md --apply
+
+# After moving the file locally, publish the rename atomically
+pnpm corpus:index --corpus data/corpus --file projects/new.md --rename-from projects/guide.md --apply
+
+# Remove one exact path from chat, retaining the indexed passages
+pnpm corpus:delete --file projects/new.md --preview
+pnpm corpus:delete --file projects/new.md --apply
+pnpm corpus:history --file projects/new.md
+pnpm corpus:restore --file projects/new.md --version VERSION_FROM_HISTORY --apply
 ```
 
-`examples/corpus` is a small smoke-test fixture describing the application, not a production knowledge base. Prepare and review your real corpus locally before running `--apply`; see [corpus preparation](docs/deployment.md#prepare-the-corpus-locally).
+Without `--preview` or `--apply`, change commands produce a local plan. `--preview` reads D1 without sending local passages or computing embeddings. Only `--apply` writes. Listing and history are remote reads. There is no public management API.
 
-Only `.md` and `.markdown` files are read. The operator profile allows up to 100 files and 1000 chunks. It sends passages to Workers AI for embedding and stores them in D1; queries and selected passages are also processed by Cloudflare. There is no public ingestion endpoint. Unchanged corpora are detected before new embeddings are requested. Indexing stages a new generation and waits for the Vectorize mutation before activating it in D1. Run only one indexing job per index at a time.
+Omit `--file` to merge a directory. Only new or modified documents are embedded. Missing files stay active. The merged limit is 100 documents and 1000 chunks. The example corpus is for testing only.
+
+**Deletion and restoration affect the index only.** Move a removed source outside the indexed directory or a later directory import will add it again. A restore recovers indexed text and citations from a compatible published version. It cannot reconstruct the original Markdown. See [document management and recovery](docs/deployment.md#manage-documents).
 
 Document embeddings include the source path and heading ancestry so sections retain their subject. With conversation history, the existing chat model first resolves the visitor's question into a standalone English search question. This keeps references and topic changes from being lost in concatenated history. Qwen embeds that question in query mode. The answer still uses the original question and its language, and only indexed passages can support factual claims. Requests with history use three AI calls (resolution, embedding, answer); requests without history keep the two-call path. This extra step consumes quota and adds latency, with the same service-sleep policy and no automatic retry.
 

@@ -28,6 +28,7 @@ function fixture(makeStream: () => unknown = () => bytesStream(frames())) {
   const db = new SQLiteDatabase();
   db.sqlite.exec(`INSERT INTO generations(id,embedding_model,recipe,chunk_count) VALUES('g','${EMBEDDING_MODEL}','test',1);
     INSERT INTO active_generation VALUES(1,'g');
+    INSERT INTO generation_documents VALUES ('g','storage.md','g');
     INSERT INTO chunks VALUES('v','g','source1','storage.md',NULL,1,3,'Workers runs the API and D1 stores evidence.');`);
   const calls: { model: string; input: Record<string, unknown> }[] = [];
   const env: Env = {

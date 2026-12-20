@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./bindings": "./src/bindings.ts"
+    "./bindings": "./src/bindings.ts",
+    "./passages": "./src/passages.ts"
   }
 }
