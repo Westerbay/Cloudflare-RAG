@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ServiceAvailability, ServiceSleeping } from "../src/availability.ts";
+import { ServiceSleeping } from "../src/shared/application/service-sleeping.ts";
+import { ServiceAvailability } from "../src/shared/infrastructure/availability.ts";
 
 test("wrapped quota errors use the failure time across UTC midnight", async () => {
   const availability = new ServiceAvailability();

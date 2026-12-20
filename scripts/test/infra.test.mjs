@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { provision } from "../../../infra/setup.ts";
-import { cloudflareClient } from "../../../scripts/cloudflare-api.ts";
+import { provision } from "../../infra/setup.ts";
+import { cloudflareClient } from "../../infra/cloudflare-api.ts";
 
-const template = JSON.parse(await readFile(new URL("../../../infra/wrangler.jsonc", import.meta.url), "utf8"));
+const template = JSON.parse(await readFile(new URL("../../infra/wrangler.jsonc", import.meta.url), "utf8"));
 test("infrastructure setup reuses existing resources and refuses incompatible vector indexes", async () => {
   const calls = [];
   const client = {

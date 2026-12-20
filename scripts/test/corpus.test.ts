@@ -3,10 +3,10 @@ import test from "node:test";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportCorpus, extractBlocks } from "../corpus/export.ts";
+import { exportCorpus, extractBlocks } from "../modules/documents/infrastructure/export.ts";
 import { publishCorpus } from "../index-cloudflare.ts";
-import type { CloudflareClient } from "../cloudflare-api.ts";
-import { executeD1Query, SQLiteDatabase } from "../../apps/api/test/sqlite.ts";
+import type { CloudflareClient } from "../../infra/cloudflare-api.ts";
+import { executeD1Query, SQLiteDatabase } from "../../packages/database/test/sqlite.ts";
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "small-rag-corpus-"));

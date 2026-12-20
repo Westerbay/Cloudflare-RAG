@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createParser } from "eventsource-parser";
 import { handleRequest } from "../src/app.ts";
-import { isObject } from "../src/ai.ts";
+import { isObject } from "../src/shared/infrastructure/workers-ai.ts";
 import { CHAT_MODEL, EMBEDDING_MODEL } from "@small-rag/contracts/config";
-import type { Env } from "../src/bindings.ts";
-import { SQLiteDatabase } from "./sqlite.ts";
+import type { Env } from "../src/shared/infrastructure/bindings.ts";
+import { SQLiteDatabase } from "../../../packages/database/test/sqlite.ts";
 
 const NOW = new Date("2026-10-15T12:00:00Z");
 const ORIGIN = "https://portfolio.example";
@@ -244,4 +244,23 @@ test("pre-stream input/auth/origin/provider failures retain HTTP JSON semantics"
     assert.equal((await response.json()).reason, "quota_exhausted");
     assert.equal(calls.length, 2);
   } finally { db.sqlite.close(); }
+});
+
+test("the final SSE result does not wait for the provider to finish closing its stream", async () => {
+  let finishCleanup: (() => void) | undefined;
+  const cleanup = new Promise<void>(resolve => { finishCleanup = resolve; });
+  const { db, env } = fixture(() => new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(encoder.encode(frames())); },
+    cancel() { return cleanup; },
+  }));
+  try {
+    const response = await handleRequest(request(), env, "Return JSON", NOW);
+    const events = await Promise.race([
+      readEvents(response),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error("Result blocked on upstream cleanup")), 1000).unref();
+      }),
+    ]);
+    assert.deepEqual(events.at(-1), { event: "result", data: expected });
+  } finally { finishCleanup?.(); db.sqlite.close(); }
 });

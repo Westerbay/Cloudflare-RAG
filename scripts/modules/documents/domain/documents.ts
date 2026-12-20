@@ -7,6 +7,11 @@ interface DocumentVersion {
   chunkIds: Set<string>;
 }
 
+function sameVersion(old: DocumentVersion, incoming: DocumentVersion) {
+  return old.recipe === incoming.recipe && old.chunkIds.size === incoming.chunkIds.size
+    && [...incoming.chunkIds].every(id => old.chunkIds.has(id));
+}
+
 export interface Catalog {
   generation: string | null;
   namespace: string | null;
@@ -47,8 +52,7 @@ export function planPublication(current: Catalog, { corpus, remove }: DocumentCh
   const sameModel = current.model === model;
   for (const [path, version] of incoming) {
     const old = current.documents.get(path);
-    if (sameModel && old?.recipe === version.recipe && old.chunkIds.size === version.chunkIds.size
-        && [...version.chunkIds].every(id => old.chunkIds.has(id))) continue;
+    if (sameModel && old && sameVersion(old, version)) continue;
     if (old) updated.push(path);
     else added.push(path);
     documents.set(path, version);

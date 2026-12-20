@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "node infra/wrangler.ts dev",
-    "test": "node --test apps/api/test/*.test.* packages/core/test/*.test.ts scripts/test/*.test.ts",
+    "test": "node --test apps/api/test/*.test.* packages/core/test/*.test.ts scripts/test/*.test.*",
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "build": "node infra/wrangler.ts deploy --dry-run --outdir dist/worker",
     "infra:setup": "node infra/setup.ts",
