@@ -2,9 +2,39 @@
 
 Cloudflare RAG is a TypeScript pnpm workspace with a Cloudflare Worker and Node.js operator tools. The application layout is inspired by [WebApp Template](https://github.com/Westerbay/WebApp-Template). Cloudflare Workers, Workers AI, D1 and Vectorize are the hosted runtime.
 
+## Module boundaries
+
+The Worker and the operator CLI each assemble their dependencies once per invocation. [Worker composition](../apps/api/src/app.ts) connects the chat and retrieval modules. [CLI composition](../scripts/index-cloudflare.ts) connects document operations to local files and Cloudflare. A local plan or export runs without opening a Cloudflare connection.
+
+The arrows show runtime calls through injected interfaces. Each use case declares the operations it needs. Its adapters depend on those interfaces.
+
+```mermaid
+flowchart LR
+  HTTP[HTTP controller] --> Chat[Chat]
+  Chat -->|retrieve| Search[Retrieval]
+  Chat -->|generate or stream| AI[Workers AI]
+  Search -->|resolve and embed| AI
+  Search -->|read active passages| DB[(D1)]
+  Search -->|rank candidates| V[Vectorize]
+  CLI[Operator CLI] --> Docs[Documents]
+  Docs -->|embed changes| AI
+  Docs -->|publish and restore| DB
+  Docs -->|upsert and clean up| V
+```
+
+| Module | Rules in `domain` | Use cases in `application` |
+| --- | --- | --- |
+| [Chat](../apps/api/src/modules/chat) | Check answer status and map citation aliases back to sources | Retrieve evidence and validate the final answer for both JSON and streaming |
+| [Retrieval](../apps/api/src/modules/retrieval) | Filter matches and bound the evidence budget | Check readiness and search the active index |
+| [Documents](../scripts/modules/documents) | Compare document versions, check recipes and plan partial updates | List, publish, remove, restore and clean up superseded vectors |
+
+`presentation` handles HTTP, server-sent events and CLI arguments. `infrastructure` translates provider responses, filesystem data and SQL rows. For example, changing the Workers AI stream format affects the [inference decoder](../apps/api/src/modules/chat/infrastructure/inference-stream.ts). Changing the client event format affects the [SSE writer](../apps/api/src/modules/chat/presentation/events.ts). Both paths use the same [answer rules](../apps/api/src/modules/chat/domain/answer.ts).
+
+[Shared Worker code](../apps/api/src/shared) owns routing, access checks and provider availability. Each request gets its own cancellation signal. Requests that reuse a D1 binding in the same isolate share the service pause.
+
 ## Indexing
 
-The operator CLI parses commands, validates paths and connects the filesystem, D1 and Cloudflare services. `scripts/corpus/documents.ts` defines document identity, change detection, input formatting and merged limits. `publish.ts` coordinates a publication using storage and indexing interfaces. SQL, Workers AI requests and Vectorize mutations live in the adapters.
+The [exporter](../scripts/modules/documents/infrastructure/export.ts) reads bounded CommonMark sources. The [planner](../scripts/modules/documents/domain/documents.ts) computes changes from the current catalog. The [publication use case](../scripts/modules/documents/application/publish.ts) coordinates staging, activation and cleanup through [storage and indexing interfaces](../scripts/modules/documents/application/ports.ts).
 
 A relative Markdown path identifies one document. The exporter hashes the path, source bytes, window ordinal, heading and passage. The planner compares each document's set of chunk IDs and its extraction and embedding recipe. An import merges the selected paths. Only an explicit delete or rename removes a path. A different embedding model requires all active documents together. The original source path and heading ancestry remain part of the text supplied for embedding.
 
@@ -66,23 +96,12 @@ Pause state is best-effort and isolate-local, associated with the D1 binding ide
 
 Bounded inputs and output remain in place to control per-request work. On an already paid account, Cloudflare can bill overages rather than return a free-tier exhaustion error; this behavior is not a financial spending cap. The deployment must remain on Workers Free for the intended zero-cost policy.
 
-## Modules and infrastructure
+## Workspace and infrastructure
 
-- `apps/api/src/`: Worker composition, HTTP/auth boundary, Cloudflare bindings and provider availability.
-- `packages/contracts/src/`: Zod chat, answer, corpus and embedding contracts plus shared model/budget settings.
-- `packages/core/src/chunking.ts`: framework-independent source windows; no Node, Cloudflare or Zod imports.
-- `packages/database/`: D1 binding types, ranked passage queries and versioned SQL migrations.
-- `infra/wrangler.jsonc`: source configuration; `infra/setup.ts` creates/reuses resources only with `--apply`.
-- `packages/database/migrations/`: D1 schema; remote migrations are explicit.
-- `scripts/corpus/export.ts`: confined, bounded local CommonMark extraction and stable source/chunk hashes.
-- `scripts/index-cloudflare.ts`: operator CLI and adapter composition.
+`packages/core` owns pure source windowing. `packages/contracts` owns Zod schemas, model settings and budgets. `packages/database` contains D1 binding types, Worker queries and versioned SQL migrations. These packages never import applications. CommonMark and filesystem dependencies stay in Node. The CLI and resource setup share the [Cloudflare REST client](../infra/cloudflare-api.ts).
 
-Wrangler was chosen over Pulumi for this single-provider application. Source configuration, migrations and a small repeatable setup script cover the resources without adding a second infrastructure state backend or toolchain. Setup stores only account/database identifiers in ignored `infra/wrangler.local.json`; tokens remain in the operator environment and the HTTP password is a Worker secret. No deployment or billing subscription is created by a build or test.
+[Wrangler configuration](../infra/wrangler.jsonc) and [resource setup](../infra/setup.ts) describe the hosted resources. Setup creates or reuses resources only with `--apply`. It stores account and database identifiers in ignored `infra/wrangler.local.json`. Tokens remain in the operator environment and the HTTP password is a Worker secret. Remote migrations and deployment require explicit commands.
 
-## Workspace boundaries
-
-The workspace separates application composition, pure rules, shared contracts and persistence. It contains one API application and no web chat interface. Node's test runner covers HTTP behavior, source extraction and operator staging; strict TypeScript checks include the Worker, packages and operator scripts.
-
-Core imports no framework or filesystem modules. Contracts depend on Zod and their own definitions; database owns the D1 schema, Worker queries and binding types. Shared packages never import the application. The API consumes contracts/database; operator scripts compose core, contracts and Cloudflare REST access. CommonMark parsing and filesystem access stay in the Node-only exporter so they are not bundled into the Worker.
+## Extraction compatibility
 
 The current extraction recipe is `markdown-it-15.0.2-commonmark/utf16-v3`, paired with embedding recipe `document-path-heading-text-v1`. Empty parent headings remain in their descendants' ancestry instead of consuming standalone vectors; headings with body text and standalone leaf facts remain indexed. Reindex explicitly when changing a recipe; never reuse its identifier for different extraction or embedding input. Source hashes, canonical relative paths, line numbers, section boundaries and deterministic IDs remain part of the citation contract. UTF-16 windows stay within the shared character budget without splitting surrogate pairs. All corpus symlinks are rejected, including directory cycles; files must be UTF-8, regular, confined and bounded. Traversal stops at 5000 entries.

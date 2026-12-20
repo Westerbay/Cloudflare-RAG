@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { embeddingResponseSchema } from "@small-rag/contracts/ai";
-import { EMBEDDING_MODEL, DIMENSIONS } from "@small-rag/contracts/config";
-import type { CloudflareClient } from "../cloudflare-api.ts";
-import type { PassageIndex } from "./publish.ts";
+import { DIMENSIONS } from "@small-rag/contracts/config";
+import type { CloudflareClient } from "../../../../infra/cloudflare-api.ts";
+import type { PassageIndex } from "../application/ports.ts";
 
 const indexInfoSchema = z.object({
   dimensions: z.number(), vectorCount: z.number().int().nonnegative(), processedUpToMutation: z.string().optional(),
@@ -35,12 +34,6 @@ export function vectorize(client: CloudflareClient, name: string, pause = sleep)
       await waitForMutation(await client.call(`${path}/delete_by_ids`, {
         method: "POST", body: JSON.stringify({ ids }),
       }));
-    },
-    async embed(text) {
-      const response = await client.call(`/ai/run/${EMBEDDING_MODEL}`, {
-        method: "POST", body: JSON.stringify({ text: [text] }),
-      });
-      return embeddingResponseSchema.parse(response).data[0];
     },
     async upsert(namespace, vectors) {
       const lines = vectors.map(vector => JSON.stringify({ ...vector, namespace }));

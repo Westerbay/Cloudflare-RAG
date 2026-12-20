@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { EMBEDDING_MODEL } from "@small-rag/contracts/config";
-import { exportCorpus } from "../corpus/export.ts";
+import { exportCorpus } from "../modules/documents/infrastructure/export.ts";
 import { publishCorpus, runCommand } from "../index-cloudflare.ts";
-import type { CloudflareClient } from "../cloudflare-api.ts";
-import { applyMigrations, executeD1Query } from "../../apps/api/test/sqlite.ts";
+import type { CloudflareClient } from "../../infra/cloudflare-api.ts";
+import { applyMigrations, executeD1Query } from "../../packages/database/test/sqlite.ts";
 
 const migration = (name: string) => readFileSync(new URL(
   `../../packages/database/migrations/${name}.sql`, import.meta.url), "utf8");

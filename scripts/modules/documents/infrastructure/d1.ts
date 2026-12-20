@@ -1,8 +1,8 @@
 import { z } from "zod";
-import type { CloudflareClient } from "../cloudflare-api.ts";
-import { corpusSchema, type Corpus } from "@small-rag/contracts/corpus";
-import { recordChunk, type Catalog } from "./documents.ts";
-import type { DocumentStore } from "./publish.ts";
+import type { CloudflareClient } from "../../../../infra/cloudflare-api.ts";
+import { corpusSchema } from "@small-rag/contracts/corpus";
+import { recordChunk, type Catalog } from "../domain/documents.ts";
+import type { DocumentStore, PublicationHistory } from "../application/ports.ts";
 
 const querySchema = z.tuple([z.object({
   success: z.literal(true), results: z.array(z.record(z.string(), z.unknown())),
@@ -13,11 +13,6 @@ const catalogRows = z.array(z.object({
   source_recipe: z.string(), chunk_id: z.string().min(1),
 }));
 type Parameter = string | number | null;
-
-interface PublicationHistory {
-  history(path: string): Promise<{ version: string | null; published_at: string }[]>;
-  version(path: string, version: string): Promise<Corpus>;
-}
 
 export function d1Documents(client: CloudflareClient, database: string): DocumentStore & PublicationHistory {
   async function query(sql: string, params: Parameter[] = []) {

@@ -13,6 +13,8 @@ export const modelAnswerSchema = z.strictObject({
   status: z.enum(["answered", "insufficient_context", "out_of_scope"]),
   answer: nonblank, citations: z.array(z.string()),
 });
+export type ModelAnswer = z.infer<typeof modelAnswerSchema>;
+
 export interface Evidence {
   id: string;
   chunk_id: string;

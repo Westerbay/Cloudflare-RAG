@@ -1,29 +1,7 @@
-export type CloudflareService = "workers_ai" | "d1" | "vectorize";
+import { ServiceSleeping, type CloudflareService, type Pause } from "../application/service-sleeping.ts";
 
 // Unknown failures are probed by the next request after one minute, never by a timer.
 const PROBE_DELAY_MS = 60_000;
-
-export interface Pause {
-  service: CloudflareService;
-  reason: "quota_exhausted" | "service_unavailable";
-  retryAt: number;
-  resetAt?: number;
-}
-
-export class ServiceSleeping extends Error {
-  pause: Pause;
-  constructor(pause: Pause) { super("Cloudflare service is unavailable"); this.pause = pause; }
-}
-
-export function sleepingPayload(error: ServiceSleeping) {
-  const pause = error.pause;
-  return {
-    status: "sleeping", detail: "Waiting for Cloudflare service availability",
-    service: pause.service, reason: pause.reason,
-    retry_at: new Date(pause.retryAt).toISOString(),
-    ...(pause.resetAt ? { reset_at: new Date(pause.resetAt).toISOString() } : {}),
-  };
-}
 
 function dailyQuota(service: CloudflareService, error: unknown): boolean {
   // Match documented exhaustion signals, not every 429 (AI 3040 is temporary capacity).

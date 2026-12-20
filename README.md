@@ -21,7 +21,7 @@ Cloudflare RAG is evolving toward better document retrieval and more accurate, s
 
 The pnpm workspace layout and shared Zod contracts are inspired by [WebApp Template](https://github.com/Westerbay/WebApp-Template). `apps/api` owns the Worker; `packages/core`, `packages/contracts` and `packages/database` own pure rules, boundary schemas and D1 persistence. See [development](docs/development.md) for commands and boundaries.
 
-The [architecture guide](docs/architecture.md) describes indexing, grounding and service availability. The [deployment guide](docs/deployment.md) contains account setup, permissions, secrets, testing and recovery.
+The [architecture guide](docs/architecture.md#module-boundaries) maps chat, retrieval and document management to their code and explains how they interact. The [deployment guide](docs/deployment.md) contains account setup, permissions, secrets, testing and recovery.
 
 ## Install and validate locally
 

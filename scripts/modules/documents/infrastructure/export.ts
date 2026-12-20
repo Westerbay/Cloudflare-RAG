@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash } from "./identity.ts";
 import { markdownSources } from "./sources.ts";
 import MarkdownIt from "markdown-it";
 import { chunkBlocks } from "@small-rag/core/chunking";
@@ -9,7 +9,6 @@ import type { Corpus } from "@small-rag/contracts/corpus";
 import { EMBEDDING_MODEL } from "@small-rag/contracts/config";
 
 const parser = new MarkdownIt("commonmark");
-const hash = (text: string | Uint8Array) => createHash("sha256").update(text).digest("hex");
 interface Section {
   blocks: ExtractedBlock[];
   hasBody: boolean;

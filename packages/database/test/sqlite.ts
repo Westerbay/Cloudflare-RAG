@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { Database, Statement } from "@small-rag/database/bindings";
+import type { Database, Statement } from "../src/bindings.ts";
 
 export function applyMigrations(db: DatabaseSync, after = "") {
-  const directory = new URL("../../../packages/database/migrations/", import.meta.url);
+  const directory = new URL("../migrations/", import.meta.url);
   for (const name of readdirSync(directory).sort()) {
     if (name.endsWith(".sql") && name > after) db.exec(readFileSync(new URL(name, directory), "utf8"));
   }

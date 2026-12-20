@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deleteDocument, listDocuments, publishCorpus, runCommand, validateCorpus } from "../../../scripts/index-cloudflare.ts";
+import { deleteDocument, listDocuments, publishCorpus, runCommand, validateCorpus } from "../index-cloudflare.ts";
+import { handleRequest } from "../../apps/api/src/app.ts";
 import { EMBEDDING_MODEL } from "@small-rag/contracts/config";
-import { executeD1Query, SQLiteDatabase } from "./sqlite.ts";
+import { executeD1Query, SQLiteDatabase } from "../../packages/database/test/sqlite.ts";
 
 const corpus = {
   recipe: JSON.stringify({ embedding_model: EMBEDDING_MODEL, corpus: "markdown-it-15.0.2-commonmark/utf16-v3",
@@ -312,5 +313,43 @@ test("failed inference creates no remote vector work to clean up", async () => {
     await assert.rejects(publishCorpus(client, config, corpus), /Simulated provider failure/);
     const cleanup = await runCommand(["cleanup", "--apply"], async () => ({ config, client }));
     assert.equal(cleanup.removed, 0);
+  } finally { db.sqlite.close(); }
+});
+
+test("chat cites only active documents across CLI imports, removal and restoration with stale search hits", async () => {
+  const { db, client, state } = fixture();
+  const run = (...args) => runCommand(args, async () => ({ client, config }));
+  // Keep old hits ahead of newer uploads to simulate delayed Vectorize deletion.
+  const hits = [];
+  const env = {
+    DB: db, PUBLIC_CHAT_ENABLED: "true", PUBLIC_CHAT_ORIGINS: "https://portfolio.example",
+    VECTORS: { async query() { return { matches: hits }; } },
+    AI: { async run(model, input) {
+      if (model === EMBEDDING_MODEL) return { data: [[1, ...Array(1023).fill(0)]] };
+      const { evidence } = JSON.parse(input.messages[1].content);
+      return { response: { status: "answered", answer: "Example", citations: evidence.map(item => item.id) } };
+    } },
+  };
+  async function citations() {
+    const response = await handleRequest(new Request("https://example.test/v1/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "What is this project?" }),
+    }), env, "Return grounded answers");
+    assert.equal(response.status, 200);
+    return (await response.json()).citations;
+  }
+  try {
+    for (const file of ["hosting.md", "mission.md"]) {
+      await run("--file", file, "--apply");
+      hits.push(...state.vectors.map(({ id }) => ({ id, score: 0.9 })));
+    }
+    const before = await citations();
+    assert.deepEqual(new Set(before.map(item => item.path)), new Set(["hosting.md", "mission.md"]));
+    await run("delete", "--file", "hosting.md", "--apply");
+    assert.deepEqual(await citations(), before.filter(item => item.path === "mission.md"));
+    const { versions } = await run("history", "--file", "hosting.md");
+    await run("restore", "--file", "hosting.md", "--version", versions[1].version, "--apply");
+    hits.unshift(...state.vectors.map(({ id }) => ({ id, score: 1 })));
+    assert.deepEqual(await citations(), before);
   } finally { db.sqlite.close(); }
 });

@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handleRequest } from "../src/app.ts";
 import { CHAT_MODEL, EMBEDDING_MODEL, MAX_MESSAGE_CHARS } from "@small-rag/contracts/config";
-import { embeddingFromResponse, isObject } from "../src/ai.ts";
-import type { Env } from "../src/bindings.ts";
-import { SQLiteDatabase } from "./sqlite.ts";
+import { embeddingFromResponse } from "../src/modules/retrieval/infrastructure/query.ts";
+import { isObject } from "../src/shared/infrastructure/workers-ai.ts";
+import type { Env } from "../src/shared/infrastructure/bindings.ts";
+import { SQLiteDatabase } from "../../../packages/database/test/sqlite.ts";
 
 const PASSWORD = "test-only-not-a-real-secret";
 const NOW = new Date("2026-10-15T12:00:00Z");
