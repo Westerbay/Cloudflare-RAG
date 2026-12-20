@@ -14,6 +14,7 @@ function operationName(path: string): string {
   if (path.startsWith("/d1/database")) return path.endsWith("/query") ? "D1 query" : "D1 resource setup";
   if (path.startsWith("/ai/run/")) return "Workers AI inference";
   if (path.startsWith("/vectorize/")) {
+    if (path.endsWith("/delete_by_ids")) return "Vectorize deletion";
     if (path.endsWith("/upsert")) return "Vectorize upsert";
     if (path.endsWith("/info")) return "Vectorize index info";
     return "Vectorize resource setup";
@@ -52,7 +53,7 @@ function requestFailure(path: string, status: number, raw: unknown, invalidJson 
   if (invalidJson) details.push("invalid JSON response");
   let hint = "";
   if (operation === "D1 query" && errors.some(error =>
-    /\bno such table:\s*(?:generations|active_generation|chunks)\b/i.test(error.message ?? ""))) {
+    /\bno such table:\s*(?:generations|active_generation|chunks|generation_documents|active_chunks|pending_vector_deletions|corpus_publications)\b/i.test(error.message ?? ""))) {
     hint = " D1 index tables are missing; run pnpm db:migrate:remote for the configured database.";
   }
   return Object.assign(new Error(`${operation} failed (${details.join("; ")}); no automatic retry was made.${hint}`),

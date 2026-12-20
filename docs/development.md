@@ -10,16 +10,16 @@ pnpm corpus:index
 pnpm corpus:export
 ```
 
-`check` runs strict type checking, all active tests and Wrangler's deployment dry run. `infra:setup` and `corpus:index` are plans without `--apply`. `corpus:export` writes JSON to standard output without provider access. Local development with `pnpm dev` needs configured remote AI/D1/Vectorize bindings; see [deployment](deployment.md). Secrets and remote operations remain explicit.
+`check` runs strict type checking, all active tests and Wrangler's deployment dry run. `infra:setup` and `corpus:index` default to local plans. `corpus:index --preview`, `corpus:list` and `corpus:history` read remote D1. `corpus:export` writes JSON to standard output without provider access. Local development with `pnpm dev` needs configured remote AI/D1/Vectorize bindings; see [deployment](deployment.md). Secrets and remote operations remain explicit.
 
 Public/private access and CORS tests call the Worker handler directly with SQLite in memory and simulated bindings. They need no real password or Cloudflare account. Use `pnpm test` for this validation, not `pnpm dev`. Public mode remains opt-in; its configuration and private health routes are described in [public browser access](deployment.md#public-browser-access).
 
 - `apps/api/src`: Worker entrypoint, HTTP/auth, retrieval and Cloudflare adapters.
 - `packages/contracts/src`: shared Zod schemas, inferred input types and profile settings.
 - `packages/core/src`: pure source-window rules, independent of Node and providers.
-- `packages/database`: D1 binding types and versioned SQL.
-- `scripts/corpus`: Node-only Markdown extraction and filesystem controls.
-- `scripts/index-cloudflare.ts`: typed operator ingestion.
+- `packages/database`: D1 binding types, Worker passage queries and versioned SQL.
+- `scripts/corpus`: document planning, publication, Node-only extraction and Cloudflare adapters.
+- `scripts/index-cloudflare.ts`: command entrypoint and dependency wiring.
 - `infra`: Wrangler settings, typed setup and launcher.
 
 Shared packages never import applications. Keep Node-only imports outside the Worker dependency graph. Validate unknown provider/input values at their owning boundary; never cast away a schema mismatch. Avoid importing the full web template's server or UI infrastructure without an actual consumer.

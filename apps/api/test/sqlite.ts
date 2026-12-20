@@ -1,11 +1,26 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { Database, Statement } from "@small-rag/database/bindings";
+
+export function applyMigrations(db: DatabaseSync, after = "") {
+  const directory = new URL("../../../packages/database/migrations/", import.meta.url);
+  for (const name of readdirSync(directory).sort()) {
+    if (name.endsWith(".sql") && name > after) db.exec(readFileSync(new URL(name, directory), "utf8"));
+  }
+}
+
+export function executeD1Query(db: DatabaseSync, body: unknown) {
+  if (typeof body !== "string") throw new Error("Missing D1 query body");
+  const { sql, params } = JSON.parse(body);
+  const statement = db.prepare(sql);
+  const results = statement.columns().length ? statement.all(...params) : (statement.run(...params), []);
+  return [{ success: true, results }];
+}
 
 export class SQLiteDatabase implements Database {
   sqlite = new DatabaseSync(":memory:");
   constructor() {
-    this.sqlite.exec(readFileSync(new URL("../../../packages/database/migrations/0001_rag.sql", import.meta.url), "utf8"));
+    applyMigrations(this.sqlite);
   }
   prepare(sql: string): Statement {
     const query = this.sqlite.prepare(sql);

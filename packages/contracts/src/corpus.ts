@@ -6,10 +6,13 @@ export const CHUNK_SIZE = 1200;
 export const CHUNK_OVERLAP = 120;
 export const EXTRACTION_RECIPE = "markdown-it-15.0.2-commonmark/utf16-v3";
 export const EMBEDDING_RECIPE = "document-path-heading-text-v1";
+export const documentPathSchema = z.string().min(1).refine(path => !path.startsWith("/") && !path.includes("\\")
+  && !path.includes("\0") && !/^[a-z]:/i.test(path)
+  && !path.split("/").some(part => part === ".." || part === "." || !part),
+  "Expected a safe relative document path");
 export const chunkSchema = z.strictObject({
   chunk_id: z.string().regex(/^[a-f0-9]{64}$/),
-  document_path: z.string().min(1).refine(path => !path.startsWith("/") && !path.includes("\\")
-    && !path.includes("\0") && !/^[a-z]:/i.test(path) && !path.split("/").some(part => part === ".." || part === "." || !part)),
+  document_path: documentPathSchema,
   ordinal: z.number().int().nonnegative().optional(),
   heading: z.string().nullable(),
   line_start: z.number().int().positive(), line_end: z.number().int().positive(),
