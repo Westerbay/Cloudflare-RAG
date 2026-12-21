@@ -13,10 +13,8 @@ const MAX_ANSWER_JSON_CHARS = 16 * 1024;
 class InvalidAnswerStream extends Error {}
 
 class ProviderStreamError extends Error {
-  code?: string | number;
   constructor(value: unknown) {
-    super(isObject(value) && typeof value.message === "string" ? value.message : "Provider stream failure");
-    if (isObject(value) && (typeof value.code === "string" || typeof value.code === "number")) this.code = value.code;
+    super("Provider stream failure", { cause: value });
   }
 }
 

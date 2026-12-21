@@ -408,7 +408,9 @@ test("public quota sleep preserves retry metadata and skips downstream calls whi
   env.PUBLIC_CHAT_ENABLED = "true";
   env.PUBLIC_CHAT_ORIGINS = "https://portfolio.example";
   env.BASIC_AUTH_PASSWORD = undefined;
-  const run = context.mock.method(env.AI, "run", async () => { throw new Error("AI_ERROR: 3036: daily free allocation exhausted"); });
+  const run = context.mock.method(env.AI, "run", async () => {
+    throw new Error("You have used up your daily free allocation of 10,000 neurons. Private provider details.");
+  });
   const chat = () => {
     const value = request();
     value.headers.delete("Authorization");
