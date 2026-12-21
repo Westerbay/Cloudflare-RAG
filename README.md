@@ -4,7 +4,7 @@ An evolving, fully TypeScript retrieval-augmented generation (RAG) API designed 
 
 The deployment uses free-tier-eligible products. **There is no guaranteed daily answer count or application spending cap.** AI input/output length, indexing, other applications sharing the account, and platform limits determine when a free allocation is exhausted. Stay on Workers Free, do not enable prepaid AI Gateway billing, and review the [free-tier limits](docs/deployment.md#free-tier-boundaries). This project never automatically upgrades a plan or retries through a paid provider.
 
-The intended use is a portfolio guide: answer visitors’ questions about the owner’s background, projects, technology choices and implementation details, using a reviewed corpus. The included example documents are smoke-test fixtures, not that personal corpus.
+Use a reviewed Markdown corpus to answer questions about a product, a technical guide or a portfolio. The included example documents are smoke-test fixtures. You can [customize the assistant](#customize-the-assistant) without editing the shared prompts.
 
 ## Project direction
 
@@ -104,7 +104,22 @@ Omit `--file` to merge a directory. Only new or modified documents are embedded.
 
 Document embeddings include the source path and heading ancestry so sections retain their subject. With conversation history, the existing chat model first resolves the visitor's question into a standalone English search question. This keeps references and topic changes from being lost in concatenated history. Qwen embeds that question in query mode. The answer still uses the original question and its language, and only indexed passages can support factual claims. Requests with history use three AI calls (resolution, embedding, answer); requests without history keep the two-call path. This extra step consumes quota and adds latency, with the same service-sleep policy and no automatic retry.
 
-Edit `prompts/system.md` for the mission and JSON contract and `prompts/SOUL.md` for style, then rebuild/deploy. Prompt edits do not require reindexing. Switching the embedding model, embedding-input representation or extraction/chunking recipe requires re-exporting and reindexing; existing vectors are not mixed with a different embedding model. See [updates and recovery](docs/deployment.md#updates-and-recovery) for the contextual-retrieval rollout.
+Switching the embedding model, embedding-input representation or extraction/chunking recipe requires re-exporting and reindexing; existing vectors are not mixed with a different embedding model. See [updates and recovery](docs/deployment.md#updates-and-recovery) for the contextual-retrieval rollout.
+
+## Customize the assistant
+
+The Worker uses a generic audience and voice by default. To adapt either one, create the corresponding UTF-8 text file under the Git-ignored `data/prompts/` directory. Supply either file or both.
+
+| Default | Optional local file | Example instructions |
+| --- | --- | --- |
+| `prompts/persona.md` | `data/prompts/persona.txt` | Help first-time owners understand the maintenance manual. Explain the purpose of each step. |
+| `prompts/SOUL.md` | `data/prompts/SOUL.txt` | Use plain language. Present procedures as numbered steps. |
+
+The Worker assembles the audience, the shared evidence and JSON rules in `prompts/system.md`, then the voice. Both JSON and streaming answers use that prompt. Keep factual information in the corpus so the assistant can cite it.
+
+Run `pnpm build` to check the selection locally. The repository's Wrangler wrapper also applies it for `pnpm dev`, `pnpm deploy` and `node infra/wrangler.ts versions upload`. Restart development after adding or removing files. A blank file or a symbolic link fails the build. A fresh clone uses the defaults unless you restore the local files before building. Calling Wrangler directly bypasses this selection.
+
+Back up local files separately from Git and keep them outside the indexed corpus. The Worker bundle, source maps and model input can contain the instructions. Keep secrets out of prompts and keep personalized build artifacts private. Changing these instructions requires a new Worker deployment to go live. The document index stays valid.
 
 ## Development
 
