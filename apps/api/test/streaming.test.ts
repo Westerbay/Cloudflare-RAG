@@ -184,17 +184,19 @@ test("empty evidence still requires an insufficient-context refusal on the strea
 
 test("provider errors after headers sleep with redacted metadata and block later calls", async () => {
   const failures = [
-    () => bytesStream('event: error\ndata: {"error":{"code":3036,"message":"sensitive daily quota"}}\n\n'),
-    () => new ReadableStream<Uint8Array>({ pull(controller) { controller.error(new Error("sensitive transport failure")); } }),
+    { quota: true, stream: () => bytesStream('event: error\ndata: {"error":{"code":3036,"message":"sensitive daily quota"}}\n\n') },
+    { quota: true, stream: () => bytesStream('event: error\ndata: {"internalCode":3036,"description":"sensitive details"}\n\n') },
+    { quota: false, stream: () => new ReadableStream<Uint8Array>({ pull(controller) { controller.error(new Error("sensitive transport failure")); } }) },
   ];
-  for (const [index, failure] of failures.entries()) {
-    const { db, env, calls } = fixture(failure);
+  for (const { quota, stream } of failures) {
+    const { db, env, calls } = fixture(stream);
     try {
       const events = await readEvents(await handleRequest(request(), env, "Return JSON", NOW));
       assert.equal(events.at(-1)?.event, "sleeping");
       assert.equal(events.at(-1)?.data.service, "workers_ai");
-      assert.equal(events.at(-1)?.data.reason, index === 0 ? "quota_exhausted" : "service_unavailable");
-      assert.equal(events.at(-1)?.data.retry_at, index === 0 ? "2026-10-16T00:00:00.000Z" : "2026-10-15T12:01:00.000Z");
+      assert.equal(events.at(-1)?.data.reason, quota ? "quota_exhausted" : "service_unavailable");
+      assert.equal(events.at(-1)?.data.retry_at, quota ? "2026-10-16T00:00:00.000Z" : "2026-10-15T12:01:00.000Z");
+      assert.equal(events.at(-1)?.data.reset_at, quota ? "2026-10-16T00:00:00.000Z" : undefined);
       assert.equal(JSON.stringify(events).includes("sensitive"), false);
       const again = await handleRequest(request(), env, "Return JSON", NOW);
       assert.equal(again.status, 503);

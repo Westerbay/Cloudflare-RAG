@@ -1,14 +1,28 @@
 import { ServiceSleeping, type CloudflareService, type Pause } from "../application/service-sleeping.ts";
+import { isObject } from "./workers-ai.ts";
 
 // Unknown failures are probed by the next request after one minute, never by a timer.
 const PROBE_DELAY_MS = 60_000;
 
+function aiDailyLimit(value: unknown): boolean {
+  const failure = isObject(value) ? value : { message: value };
+  const code = failure.internalCode ?? failure.code;
+  if (code === 3036 || code === "3036") return true;
+  const message = failure.message ?? failure.description;
+  if (typeof message !== "string") return false;
+  // Match a provider code or its explicit description. A 429 can also mean temporary capacity.
+  return /^3036(?:\s*:|$)/.test(message.trim()) ||
+    /\b(?:AI_ERROR|InferenceUpstreamError|AiGatewayError|error|code)\s*:?\s*3036\b/i.test(message) ||
+    /\b(?:used up|exceeded) (?:your|the) daily free allocation of [\d,.]+ neurons\b/i.test(message);
+}
+
 function dailyQuota(service: CloudflareService, error: unknown): boolean {
-  // Match documented exhaustion signals, not every 429 (AI 3040 is temporary capacity).
-  for (let depth = 0; depth < 4 && error instanceof Error; depth++, error = error.cause) {
-    const code = "code" in error ? error.code : undefined;
-    if (service === "workers_ai" && (code === 3036 || code === "3036" || /\b3036\b/.test(error.message))) return true;
-    if (service === "d1" && /exceeded D1's free tier daily row (read|write) limit/i.test(error.message)) return true;
+  for (let depth = 0; depth < 4; depth++) {
+    if (service === "workers_ai" && aiDailyLimit(error)) return true;
+    if (!isObject(error)) break;
+    if (service === "workers_ai" && Array.isArray(error.errors) && error.errors.some(aiDailyLimit)) return true;
+    if (service === "d1" && error instanceof Error && /exceeded D1's free tier daily row (read|write) limit/i.test(error.message)) return true;
+    error = error.cause;
   }
   return false;
 }
